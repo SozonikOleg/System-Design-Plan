@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Architecture №4</title>
+  <style>
+    :root {
+      --bg: #1a1a1a;
+      --box: #2a2a2a;
+      --box-inner: #333;
+      --text: #f0f0f0;
+      --muted: #9a9a9a;
+      --line: #c8c8c8;
+      --redis: #d82c20;
+      --pg: #336791;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1rem;
+    }
+
+    .badge {
+      align-self: flex-start;
+      width: min(960px, 100%);
+      margin-bottom: 1.5rem;
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    .diagram {
+      width: min(960px, 100%);
+      overflow-x: auto;
+    }
+
+    svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      min-width: 720px;
+    }
+
+    .nav {
+      width: min(960px, 100%);
+      margin-top: 2rem;
+      font-size: 0.9rem;
+    }
+
+    .nav a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    .nav a:hover { color: var(--text); }
+  </style>
+</head>
+<body>
+  <div class="badge">№4</div>
+
+  <div class="diagram" role="img" aria-label="Client to Nginx to three Services to Redis and PostgreSQL">
+    <svg viewBox="0 0 960 420" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="#c8c8c8" />
+        </marker>
+      </defs>
+
+      <!-- Client -->
+      <text x="70" y="88" text-anchor="middle" fill="#f0f0f0" font-size="18" font-family="Segoe UI, Arial, sans-serif">Client</text>
+      <circle cx="70" cy="210" r="36" fill="#2a2a2a" stroke="#c8c8c8" stroke-width="2" />
+
+      <!-- arrow to nginx -->
+      <line x1="106" y1="210" x2="168" y2="210" stroke="#c8c8c8" stroke-width="2" marker-end="url(#arrow)" />
+
+      <!-- Nginx box -->
+      <rect x="176" y="118" width="200" height="184" rx="8" fill="#2a2a2a" stroke="#c8c8c8" stroke-width="2" />
+      <text x="276" y="150" text-anchor="middle" fill="#f0f0f0" font-size="20" font-weight="600" font-family="Segoe UI, Arial, sans-serif">Nginx</text>
+      <rect x="196" y="168" width="160" height="44" rx="6" fill="#333" stroke="#555" stroke-width="1.5" />
+      <text x="276" y="196" text-anchor="middle" fill="#f0f0f0" font-size="16" font-family="Segoe UI, Arial, sans-serif">Load balancer</text>
+      <rect x="196" y="228" width="160" height="44" rx="6" fill="#333" stroke="#555" stroke-width="1.5" />
+      <text x="276" y="256" text-anchor="middle" fill="#f0f0f0" font-size="16" font-family="Segoe UI, Arial, sans-serif">Proxy</text>
+
+      <!-- fan-out to services -->
+      <path d="M376 210 H410" stroke="#c8c8c8" stroke-width="2" fill="none" />
+      <path d="M410 98 V322" stroke="#c8c8c8" stroke-width="2" fill="none" />
+      <path d="M410 98 H438" stroke="#c8c8c8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+      <path d="M410 210 H438" stroke="#c8c8c8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+      <path d="M410 322 H438" stroke="#c8c8c8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+
+      <!-- Services -->
+      <rect x="446" y="74" width="150" height="48" rx="6" fill="#2a2a2a" stroke="#c8c8c8" stroke-width="2" />
+      <text x="521" y="104" text-anchor="middle" fill="#f0f0f0" font-size="18" font-family="Segoe UI, Arial, sans-serif">Service</text>
+
+      <rect x="446" y="186" width="150" height="48" rx="6" fill="#2a2a2a" stroke="#c8c8c8" stroke-width="2" />
+      <text x="521" y="216" text-anchor="middle" fill="#f0f0f0" font-size="18" font-family="Segoe UI, Arial, sans-serif">Service</text>
+
+      <rect x="446" y="298" width="150" height="48" rx="6" fill="#2a2a2a" stroke="#c8c8c8" stroke-width="2" />
+      <text x="521" y="328" text-anchor="middle" fill="#f0f0f0" font-size="18" font-family="Segoe UI, Arial, sans-serif">Service</text>
+
+      <!-- converge to data -->
+      <path d="M596 98 H628" stroke="#c8c8c8" stroke-width="2" fill="none" />
+      <path d="M596 210 H628" stroke="#c8c8c8" stroke-width="2" fill="none" />
+      <path d="M596 322 H628" stroke="#c8c8c8" stroke-width="2" fill="none" />
+      <path d="M628 98 V322" stroke="#c8c8c8" stroke-width="2" fill="none" />
+      <path d="M628 210 H656" stroke="#c8c8c8" stroke-width="2" fill="none" />
+      <path d="M656 148 V272" stroke="#c8c8c8" stroke-width="2" fill="none" />
+      <path d="M656 148 H700" stroke="#c8c8c8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+      <path d="M656 272 H700" stroke="#c8c8c8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+
+      <!-- Redis cylinder -->
+      <ellipse cx="780" cy="118" rx="62" ry="18" fill="#2a2a2a" stroke="#c8c8c8" stroke-width="2" />
+      <rect x="718" y="118" width="124" height="48" fill="#2a2a2a" />
+      <line x1="718" y1="118" x2="718" y2="166" stroke="#c8c8c8" stroke-width="2" />
+      <line x1="842" y1="118" x2="842" y2="166" stroke="#c8c8c8" stroke-width="2" />
+      <ellipse cx="780" cy="166" rx="62" ry="18" fill="#2a2a2a" stroke="#c8c8c8" stroke-width="2" />
+      <!-- redis icon -->
+      <g transform="translate(748, 128)">
+        <path d="M8 18c0-3 10-6 22-6s22 3 22 6v8c0 3-10 6-22 6S8 29 8 26z" fill="#d82c20" opacity="0.95" />
+        <ellipse cx="30" cy="18" rx="22" ry="6" fill="#ff4438" />
+        <path d="M12 16l8 4 8-3 8 3 8-4" fill="none" stroke="#fff" stroke-width="1.2" opacity="0.7" />
+        <text x="30" y="28" text-anchor="middle" fill="#fff" font-size="9" font-weight="700" font-family="Arial, sans-serif">redis</text>
+      </g>
+      <text x="780" y="208" text-anchor="middle" fill="#f0f0f0" font-size="15" font-family="Segoe UI, Arial, sans-serif">Cache</text>
+
+      <!-- PostgreSQL Primary -->
+      <ellipse cx="740" cy="248" rx="48" ry="14" fill="#2a2a2a" stroke="#336791" stroke-width="2" />
+      <rect x="692" y="248" width="96" height="40" fill="#2a2a2a" />
+      <line x1="692" y1="248" x2="692" y2="288" stroke="#336791" stroke-width="2" />
+      <line x1="788" y1="248" x2="788" y2="288" stroke="#336791" stroke-width="2" />
+      <ellipse cx="740" cy="288" rx="48" ry="14" fill="#2a2a2a" stroke="#336791" stroke-width="2" />
+      <text x="740" y="276" text-anchor="middle" fill="#9ec5e8" font-size="12" font-weight="700" font-family="Segoe UI, Arial, sans-serif">Primary</text>
+      <text x="740" y="318" text-anchor="middle" fill="#9a9a9a" font-size="12" font-family="Segoe UI, Arial, sans-serif">WRITE</text>
+
+      <!-- WAL stream -->
+      <path d="M792 268 H830 V268" stroke="#6eb6d9" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+      <text x="812" y="258" text-anchor="middle" fill="#6eb6d9" font-size="10" font-family="ui-monospace, monospace">WAL</text>
+
+      <!-- PostgreSQL Replica -->
+      <ellipse cx="890" cy="248" rx="48" ry="14" fill="#2a2a2a" stroke="#5aa2d4" stroke-width="2" />
+      <rect x="842" y="248" width="96" height="40" fill="#2a2a2a" />
+      <line x1="842" y1="248" x2="842" y2="288" stroke="#5aa2d4" stroke-width="2" />
+      <line x1="938" y1="248" x2="938" y2="288" stroke="#5aa2d4" stroke-width="2" />
+      <ellipse cx="890" cy="288" rx="48" ry="14" fill="#2a2a2a" stroke="#5aa2d4" stroke-width="2" />
+      <text x="890" y="276" text-anchor="middle" fill="#9ec5e8" font-size="12" font-weight="700" font-family="Segoe UI, Arial, sans-serif">Replica</text>
+      <text x="890" y="318" text-anchor="middle" fill="#9a9a9a" font-size="12" font-family="Segoe UI, Arial, sans-serif">READ</text>
+    </svg>
+  </div>
+
+  <div class="nav">
+    <a href="/dashboard.html">← Dashboard</a>
+  </div>
+</body>
+</html>

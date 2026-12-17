@@ -1,0 +1,30 @@
+{
+  "name": "system-design-course",
+  "version": "1.0.0",
+  "description": "System design course — Node.js + Nginx load balancer",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "start:app1": "INSTANCE_ID=app1 PORT=3001 node src/server.js",
+    "start:app2": "INSTANCE_ID=app2 PORT=3002 node src/server.js",
+    "start:app3": "INSTANCE_ID=app3 PORT=3003 node src/server.js",
+    "docker:up": "docker compose up --build -d --force-recreate",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f"
+  },
+  "keywords": [
+    "system-design",
+    "nginx",
+    "load-balancer"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "amqplib": "^2.4.4",
+    "chart.js": "^4.6.3",
+    "express": "^5.3.0",
+    "pg": "^8.23.1",
+    "redis": "^6.4.0"
+  }
+}

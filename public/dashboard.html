@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live Dashboard — Docker Network</title>
+  <style>
+    :root {
+      --bg: #1a1a1a;
+      --text: #f0f0f0;
+      --muted: #9a9a9a;
+      --accent: #3d9a6a;
+      --app1: #4a9eff;
+      --app2: #f0a04b;
+      --app3: #c77dff;
+      --net: #3d7ea6;
+      --db: #336791;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      padding: 1.5rem;
+    }
+
+    .top {
+      max-width: 1100px;
+      margin: 0 auto 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1rem;
+      justify-content: space-between;
+    }
+
+    .badge { font-size: 1.35rem; font-weight: 600; }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+    }
+
+    button {
+      font-family: inherit;
+      font-size: 0.9rem;
+      padding: 0.5rem 1rem;
+      border: 1px solid var(--accent);
+      background: transparent;
+      color: var(--accent);
+      cursor: pointer;
+      border-radius: 4px;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #0a120e;
+      font-weight: 600;
+    }
+
+    button:disabled { opacity: 0.5; cursor: wait; }
+
+    .stats {
+      display: flex;
+      gap: 1rem;
+      flex-wrap: wrap;
+      font-family: ui-monospace, "SF Mono", monospace;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .stats strong { color: var(--text); }
+    .app1 { color: var(--app1); }
+    .app2 { color: var(--app2); }
+    .app3 { color: var(--app3); }
+
+    .live {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      color: var(--accent);
+      font-size: 0.8rem;
+      font-family: ui-monospace, monospace;
+    }
+
+    .live::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: pulse 1.4s ease-out infinite;
+    }
+
+    @keyframes pulse {
+      70% { box-shadow: 0 0 0 8px transparent; }
+      100% { box-shadow: 0 0 0 0 transparent; }
+    }
+
+    .stage {
+      max-width: 1200px;
+      margin: 0 auto;
+      background: #141414;
+      border: 1px solid #333;
+      border-radius: 10px;
+      padding: 0.75rem 1rem 1rem;
+      overflow: hidden;
+    }
+
+    .top, .layout { max-width: 1200px; }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 0.5rem;
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-family: ui-monospace, monospace;
+    }
+
+    .legend i {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+      margin-right: 0.35rem;
+      vertical-align: -2px;
+    }
+
+    .legend .host { background: #3a3a3a; border: 1px dashed #888; }
+    .legend .dock { background: color-mix(in srgb, var(--net) 25%, transparent); border: 1px solid var(--net); }
+    .legend .iso { background: color-mix(in srgb, var(--db) 30%, transparent); border: 1px solid var(--db); }
+
+    svg.diagram { display: block; width: 100%; height: auto; }
+
+    .svc.hit, .db.hit { animation: flash 0.45s ease; }
+
+    @keyframes flash {
+      0% { filter: brightness(1); }
+      35% { filter: brightness(1.7); }
+      100% { filter: brightness(1); }
+    }
+
+    .layout {
+      max-width: 1200px;
+      margin: 1rem auto 0;
+      display: grid;
+      grid-template-columns: 1fr 1.15fr 0.9fr;
+      gap: 1rem;
+    }
+
+    @media (max-width: 1000px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .mq-meta {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 0.6rem;
+      font-family: ui-monospace, monospace;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .mq-meta .phase {
+      color: #ff8533;
+      font-weight: 600;
+    }
+
+    .mq-meta .phase.wait { color: #f0a04b; }
+    .mq-meta .phase.done { color: var(--accent); }
+
+    .mq-json {
+      font-family: ui-monospace, monospace;
+      font-size: 0.72rem;
+      line-height: 1.45;
+      background: #0e0e0e;
+      border: 1px solid #3a2a1a;
+      border-radius: 6px;
+      padding: 0.75rem;
+      color: #ffd7b0;
+      min-height: 160px;
+      max-height: 220px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .mq-json.empty { color: var(--muted); border-color: #333; }
+
+    .panel {
+      background: #141414;
+      border: 1px solid #333;
+      border-radius: 10px;
+      padding: 1rem 1.1rem;
+    }
+
+    .panel h2 {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 0.75rem;
+      font-weight: 500;
+    }
+
+    .net-card {
+      font-family: ui-monospace, monospace;
+      font-size: 0.8rem;
+      line-height: 1.7;
+      color: var(--muted);
+    }
+
+    .net-card .ok { color: var(--accent); }
+    .net-card .warn { color: #f0a04b; }
+    .net-card strong { color: var(--text); font-weight: 500; }
+
+    .log {
+      font-family: ui-monospace, monospace;
+      font-size: 0.78rem;
+      height: 180px;
+      overflow-y: auto;
+      line-height: 1.55;
+    }
+
+    .log:empty::before {
+      content: "Ожидание запросов…";
+      color: var(--muted);
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 56px 1fr 40px 48px;
+      gap: 0.5rem;
+      padding: 0.28rem 0;
+      border-bottom: 1px solid #2a2a2a;
+      animation: fadein 0.25s ease;
+    }
+
+    @keyframes fadein {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .row .path { color: #b8b8b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row .ms { color: var(--muted); text-align: right; }
+
+    .links {
+      max-width: 1100px;
+      margin: 1rem auto 0;
+      font-size: 0.85rem;
+    }
+
+    .links a { color: var(--muted); text-decoration: none; }
+    .links a:hover { color: var(--text); }
+
+    @media (prefers-reduced-motion: reduce) {
+      .live::before, .svc.hit, .db.hit, .row { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <div class="badge">№4 · Docker Network</div>
+      <span class="live">live</span>
+    </div>
+    <div class="controls">
+      <button class="primary" id="btn-burst" type="button">12 запросов</button>
+      <button id="btn-one" type="button">Один</button>
+      <button id="btn-users" type="button">First user (cache)</button>
+      <button id="btn-all-users" type="button">All users (DB)</button>
+      <button id="btn-invalidate" type="button">Сброс cache</button>
+      <button id="btn-reset" type="button">Сбросить</button>
+      <div class="stats">
+        <span>HTTP <strong id="total">0</strong></span>
+        <span>DB visits <strong id="db-total">0</strong></span>
+        <span id="db-status" class="warn">db …</span>
+        <span id="redis-status" class="warn">redis …</span>
+        <span id="mq-status" class="warn">mq …</span>
+        <span>cache <strong id="cache-flag">—</strong></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="legend">
+      <span><i class="host"></i>Host (Mac)</span>
+      <span><i class="dock"></i>Docker network: system-design-course_default</span>
+      <span><i class="iso"></i>Postgres без порта на хост</span>
+    </div>
+
+    <svg class="diagram" viewBox="0 0 1200 520" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="#c8c8c8" />
+        </marker>
+        <marker id="arrow-db" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="#336791" />
+        </marker>
+        <filter id="glow">
+          <feGaussianBlur stdDeviation="2.5" result="b" />
+          <feMerge>
+            <feMergeNode in="b" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+      </defs>
+
+      <!-- Host zone -->
+      <rect x="16" y="50" width="140" height="390" rx="10" fill="#222" stroke="#777" stroke-width="1.5" stroke-dasharray="6 4" />
+      <text x="86" y="78" text-anchor="middle" fill="#aaa" font-size="13" font-family="ui-monospace, monospace">Host / Mac</text>
+      <text x="86" y="98" text-anchor="middle" fill="#666" font-size="11" font-family="ui-monospace, monospace">localhost:8081</text>
+
+      <text x="86" y="150" text-anchor="middle" fill="#f0f0f0" font-size="16">Client</text>
+      <g id="box-client" class="svc">
+        <circle cx="86" cy="220" r="32" fill="#2a2a2a" stroke="#c8c8c8" stroke-width="2" />
+      </g>
+      <g id="response-bubble" opacity="0">
+        <rect x="8" y="258" width="156" height="44" rx="6" fill="#1e2a22" stroke="#3d9a6a" stroke-width="1.5" />
+        <text id="response-label" x="86" y="278" text-anchor="middle" fill="#3d9a6a" font-size="11" font-family="ui-monospace, monospace">response</text>
+        <text id="response-body" x="86" y="294" text-anchor="middle" fill="#e8eef7" font-size="12" font-family="ui-monospace, monospace">—</text>
+      </g>
+
+      <text x="86" y="330" text-anchor="middle" fill="#666" font-size="11" font-family="ui-monospace, monospace">нет доступа</text>
+      <text x="86" y="346" text-anchor="middle" fill="#666" font-size="11" font-family="ui-monospace, monospace">к :5432</text>
+      <path d="M86 360 L86 400" stroke="#666" stroke-width="1.5" stroke-dasharray="4 3" fill="none" />
+      <path d="M70 390 L102 390" stroke="#f06" stroke-width="2" />
+      <path d="M70 390 L102 410" stroke="#f06" stroke-width="2" />
+
+      <!-- Docker network boundary -->
+      <rect x="180" y="30" width="1000" height="460" rx="12" fill="rgba(61,126,166,0.08)" stroke="#3d7ea6" stroke-width="2" />
+      <text x="200" y="58" fill="#6eb6d9" font-size="13" font-family="ui-monospace, monospace">Docker network · system-design-course_default</text>
+
+      <path d="M118 220 H188" fill="none" stroke="#c8c8c8" stroke-width="2" marker-end="url(#arrow)" />
+      <text x="150" y="208" text-anchor="middle" fill="#888" font-size="11" font-family="ui-monospace, monospace">req →</text>
+      <text x="150" y="238" text-anchor="middle" fill="#3d9a6a" font-size="11" font-family="ui-monospace, monospace">← res</text>
+
+      <g id="box-proxy">
+        <rect x="192" y="160" width="120" height="120" rx="8" fill="#2a2a2a" stroke="#3d9a6a" stroke-width="2" />
+        <text x="252" y="196" text-anchor="middle" fill="#f0f0f0" font-size="16" font-weight="600">Proxy</text>
+        <text x="252" y="220" text-anchor="middle" fill="#9a9a9a" font-size="12">reverse proxy</text>
+        <text x="252" y="242" text-anchor="middle" fill="#666" font-size="11" font-family="ui-monospace, monospace">entry point</text>
+      </g>
+
+      <path d="M312 220 H340" fill="none" stroke="#c8c8c8" stroke-width="2" marker-end="url(#arrow)" />
+
+      <g id="box-lb">
+        <rect x="344" y="160" width="120" height="120" rx="8" fill="#2a2a2a" stroke="#c8c8c8" stroke-width="2" />
+        <text x="404" y="196" text-anchor="middle" fill="#f0f0f0" font-size="16" font-weight="600">LB</text>
+        <text x="404" y="220" text-anchor="middle" fill="#9a9a9a" font-size="12">load balancer</text>
+        <text x="404" y="242" text-anchor="middle" fill="#666" font-size="11" font-family="ui-monospace, monospace">round-robin</text>
+      </g>
+
+      <path d="M464 220 H490" stroke="#c8c8c8" stroke-width="2" fill="none" />
+      <path d="M490 120 V320" stroke="#c8c8c8" stroke-width="2" fill="none" />
+      <path d="M490 120 H508" stroke="#c8c8c8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+      <path d="M490 220 H508" stroke="#c8c8c8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+      <path d="M490 320 H508" stroke="#c8c8c8" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+
+      <path id="anim-app1" d="M118 220 L252 220 L404 220 L490 220 L490 120 L565 120" fill="none" stroke="none" />
+      <path id="anim-app2" d="M118 220 L252 220 L404 220 L565 220" fill="none" stroke="none" />
+      <path id="anim-app3" d="M118 220 L252 220 L404 220 L490 220 L490 320 L565 320" fill="none" stroke="none" />
+
+      <g id="svc-app1" class="svc">
+        <rect x="512" y="96" width="106" height="48" rx="6" fill="#2a2a2a" stroke="#4a9eff" stroke-width="2" />
+        <text x="565" y="126" text-anchor="middle" fill="#f0f0f0" font-size="15">app1</text>
+      </g>
+      <g id="svc-app2" class="svc">
+        <rect x="512" y="196" width="106" height="48" rx="6" fill="#2a2a2a" stroke="#f0a04b" stroke-width="2" />
+        <text x="565" y="226" text-anchor="middle" fill="#f0f0f0" font-size="15">app2</text>
+      </g>
+      <g id="svc-app3" class="svc">
+        <rect x="512" y="296" width="106" height="48" rx="6" fill="#2a2a2a" stroke="#c77dff" stroke-width="2" />
+        <text x="565" y="326" text-anchor="middle" fill="#f0f0f0" font-size="15">app3</text>
+      </g>
+
+      <path d="M618 120 H650" stroke="#336791" stroke-width="2" fill="none" />
+      <path d="M618 220 H650" stroke="#336791" stroke-width="2" fill="none" />
+      <path d="M618 320 H650" stroke="#336791" stroke-width="2" fill="none" />
+      <path d="M650 120 V320" stroke="#336791" stroke-width="2" fill="none" />
+      <path d="M650 220 H680" stroke="#336791" stroke-width="2" fill="none" marker-end="url(#arrow-db)" />
+
+      <!-- Redis paths -->
+      <path id="anim-redis1" d="M565 120 L650 120 L650 78 L730 78" fill="none" stroke="none" />
+      <path id="anim-redis2" d="M565 220 L650 220 L650 78 L730 78" fill="none" stroke="none" />
+      <path id="anim-redis3" d="M565 320 L650 320 L650 78 L730 78" fill="none" stroke="none" />
+
+      <!-- App → RabbitMQ (visits) -->
+      <path id="anim-mq1" d="M565 120 L650 120 L650 95 L875 95" fill="none" stroke="none" />
+      <path id="anim-mq2" d="M565 220 L650 220 L650 95 L875 95" fill="none" stroke="none" />
+      <path id="anim-mq3" d="M565 320 L650 320 L650 95 L875 95" fill="none" stroke="none" />
+
+      <!-- RabbitMQ → shard primary (visits consumer) -->
+      <path id="anim-mq-s0" d="M875 120 L875 160 L760 185" fill="none" stroke="none" />
+      <path id="anim-mq-s1" d="M875 120 L875 300 L760 345" fill="none" stroke="none" />
+
+      <!-- WRITE → shard primary -->
+      <path id="anim-db-s0-1" d="M565 120 L650 120 L650 200 L760 200" fill="none" stroke="none" />
+      <path id="anim-db-s0-2" d="M565 220 L650 220 L650 200 L760 200" fill="none" stroke="none" />
+      <path id="anim-db-s0-3" d="M565 320 L650 320 L650 200 L760 200" fill="none" stroke="none" />
+      <path id="anim-db-s1-1" d="M565 120 L650 120 L650 360 L760 360" fill="none" stroke="none" />
+      <path id="anim-db-s1-2" d="M565 220 L650 220 L650 360 L760 360" fill="none" stroke="none" />
+      <path id="anim-db-s1-3" d="M565 320 L650 320 L650 360 L760 360" fill="none" stroke="none" />
+
+      <!-- READ → shard replica -->
+      <path id="anim-rep-s0-1" d="M565 120 L650 120 L650 200 L960 200" fill="none" stroke="none" />
+      <path id="anim-rep-s0-2" d="M565 220 L650 220 L650 200 L960 200" fill="none" stroke="none" />
+      <path id="anim-rep-s0-3" d="M565 320 L650 320 L650 200 L960 200" fill="none" stroke="none" />
+      <path id="anim-rep-s1-1" d="M565 120 L650 120 L650 360 L960 360" fill="none" stroke="none" />
+      <path id="anim-rep-s1-2" d="M565 220 L650 220 L650 360 L960 360" fill="none" stroke="none" />
+      <path id="anim-rep-s1-3" d="M565 320 L650 320 L650 360 L960 360" fill="none" stroke="none" />
+
+      <path id="anim-replicate-s0" d="M812 200 L900 200" fill="none" stroke="none" />
+      <path id="anim-replicate-s1" d="M812 360 L900 360" fill="none" stroke="none" />
+
+      <rect x="680" y="48" width="490" height="420" rx="10" fill="rgba(51,103,145,0.12)" stroke="#336791" stroke-width="2" stroke-dasharray="5 4" />
+      <text x="925" y="66" text-anchor="middle" fill="#9ec5e8" font-size="11" font-family="ui-monospace, monospace">data tier · Redis · RabbitMQ · 2 shards</text>
+
+      <g id="db-redis" class="db">
+        <ellipse cx="730" cy="88" rx="40" ry="9" fill="#2a2a2a" stroke="#d82c20" stroke-width="2" />
+        <rect x="690" y="88" width="80" height="24" fill="#2a2a2a" />
+        <line x1="690" y1="88" x2="690" y2="112" stroke="#d82c20" stroke-width="2" />
+        <line x1="770" y1="88" x2="770" y2="112" stroke="#d82c20" stroke-width="2" />
+        <ellipse cx="730" cy="112" rx="40" ry="9" fill="#2a2a2a" stroke="#d82c20" stroke-width="2" />
+        <text x="730" y="106" text-anchor="middle" fill="#ff6b61" font-size="11" font-weight="700">Redis</text>
+      </g>
+
+      <g id="box-mq" class="db">
+        <rect x="820" y="68" width="110" height="52" rx="8" fill="#2a2a2a" stroke="#f60" stroke-width="2" />
+        <text x="875" y="90" text-anchor="middle" fill="#ff8533" font-size="12" font-weight="700">RabbitMQ</text>
+        <text x="875" y="108" text-anchor="middle" fill="#9a9a9a" font-size="10" font-family="ui-monospace, monospace">actions.log</text>
+      </g>
+
+      <g id="mq-delay-badge" opacity="0">
+        <rect x="835" y="48" width="80" height="18" rx="4" fill="#3a2410" stroke="#f0a04b" stroke-width="1" />
+        <text id="mq-delay-text" x="875" y="61" text-anchor="middle" fill="#f0a04b" font-size="10" font-family="ui-monospace, monospace">+1.0s</text>
+      </g>
+
+      <g id="box-action-logs" class="db">
+        <rect x="960" y="68" width="130" height="52" rx="8" fill="#2a2a2a" stroke="#3d9a6a" stroke-width="2" />
+        <text x="1025" y="90" text-anchor="middle" fill="#6dca9a" font-size="11" font-weight="700">action_logs</text>
+        <text x="1025" y="108" text-anchor="middle" fill="#9a9a9a" font-size="10" font-family="ui-monospace, monospace">table · +1s</text>
+      </g>
+
+      <path d="M930 94 H960" fill="none" stroke="#f60" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrow-db)" />
+      <path id="anim-mq-to-logs" d="M875 120 L875 130 L1025 130 L1025 120" fill="none" stroke="none" />
+      <path id="anim-action1" d="M565 120 L650 120 L650 94 L875 94" fill="none" stroke="none" />
+      <path id="anim-action2" d="M565 220 L650 220 L650 94 L875 94" fill="none" stroke="none" />
+      <path id="anim-action3" d="M565 320 L650 320 L650 94 L875 94" fill="none" stroke="none" />
+
+      <!-- Shard 0 -->
+      <rect x="700" y="140" width="450" height="120" rx="8" fill="rgba(74,158,255,0.08)" stroke="#4a9eff" stroke-width="1.5" />
+      <text x="720" y="160" fill="#4a9eff" font-size="12" font-family="ui-monospace, monospace">shard0</text>
+
+      <g id="db-pg-s0" class="db">
+        <ellipse cx="760" cy="185" rx="48" ry="10" fill="#2a2a2a" stroke="#336791" stroke-width="2" />
+        <rect x="712" y="185" width="96" height="30" fill="#2a2a2a" />
+        <line x1="712" y1="185" x2="712" y2="215" stroke="#336791" stroke-width="2" />
+        <line x1="808" y1="185" x2="808" y2="215" stroke="#336791" stroke-width="2" />
+        <ellipse cx="760" cy="215" rx="48" ry="10" fill="#2a2a2a" stroke="#336791" stroke-width="2" />
+        <text x="760" y="206" text-anchor="middle" fill="#9ec5e8" font-size="12" font-weight="700">Primary</text>
+      </g>
+      <text x="760" y="244" text-anchor="middle" fill="#9a9a9a" font-size="10" font-family="ui-monospace, monospace">WRITE</text>
+
+      <path d="M812 200 H900" fill="none" stroke="#6eb6d9" stroke-width="2" marker-end="url(#arrow-db)" />
+      <text x="856" y="190" text-anchor="middle" fill="#6eb6d9" font-size="10" font-family="ui-monospace, monospace">WAL</text>
+
+      <g id="db-replica-s0" class="db">
+        <ellipse cx="960" cy="185" rx="48" ry="10" fill="#2a2a2a" stroke="#5aa2d4" stroke-width="2" />
+        <rect x="912" y="185" width="96" height="30" fill="#2a2a2a" />
+        <line x1="912" y1="185" x2="912" y2="215" stroke="#5aa2d4" stroke-width="2" />
+        <line x1="1008" y1="185" x2="1008" y2="215" stroke="#5aa2d4" stroke-width="2" />
+        <ellipse cx="960" cy="215" rx="48" ry="10" fill="#2a2a2a" stroke="#5aa2d4" stroke-width="2" />
+        <text x="960" y="206" text-anchor="middle" fill="#9ec5e8" font-size="12" font-weight="700">Replica</text>
+      </g>
+      <text x="960" y="244" text-anchor="middle" fill="#9a9a9a" font-size="10" font-family="ui-monospace, monospace">READ</text>
+
+      <!-- Shard 1 -->
+      <rect x="700" y="300" width="450" height="120" rx="8" fill="rgba(240,160,75,0.08)" stroke="#f0a04b" stroke-width="1.5" />
+      <text x="720" y="320" fill="#f0a04b" font-size="12" font-family="ui-monospace, monospace">shard1</text>
+
+      <g id="db-pg-s1" class="db">
+        <ellipse cx="760" cy="345" rx="48" ry="10" fill="#2a2a2a" stroke="#336791" stroke-width="2" />
+        <rect x="712" y="345" width="96" height="30" fill="#2a2a2a" />
+        <line x1="712" y1="345" x2="712" y2="375" stroke="#336791" stroke-width="2" />
+        <line x1="808" y1="345" x2="808" y2="375" stroke="#336791" stroke-width="2" />
+        <ellipse cx="760" cy="375" rx="48" ry="10" fill="#2a2a2a" stroke="#336791" stroke-width="2" />
+        <text x="760" y="366" text-anchor="middle" fill="#9ec5e8" font-size="12" font-weight="700">Primary</text>
+      </g>
+      <text x="760" y="404" text-anchor="middle" fill="#9a9a9a" font-size="10" font-family="ui-monospace, monospace">WRITE</text>
+
+      <path d="M812 360 H900" fill="none" stroke="#6eb6d9" stroke-width="2" marker-end="url(#arrow-db)" />
+      <text x="856" y="350" text-anchor="middle" fill="#6eb6d9" font-size="10" font-family="ui-monospace, monospace">WAL</text>
+
+      <g id="db-replica-s1" class="db">
+        <ellipse cx="960" cy="345" rx="48" ry="10" fill="#2a2a2a" stroke="#5aa2d4" stroke-width="2" />
+        <rect x="912" y="345" width="96" height="30" fill="#2a2a2a" />
+        <line x1="912" y1="345" x2="912" y2="375" stroke="#5aa2d4" stroke-width="2" />
+        <line x1="1008" y1="345" x2="1008" y2="375" stroke="#5aa2d4" stroke-width="2" />
+        <ellipse cx="960" cy="375" rx="48" ry="10" fill="#2a2a2a" stroke="#5aa2d4" stroke-width="2" />
+        <text x="960" y="366" text-anchor="middle" fill="#9ec5e8" font-size="12" font-weight="700">Replica</text>
+      </g>
+      <text x="960" y="404" text-anchor="middle" fill="#9a9a9a" font-size="10" font-family="ui-monospace, monospace">READ</text>
+
+      <text x="925" y="450" text-anchor="middle" fill="#666" font-size="11" font-family="ui-monospace, monospace">только внутри Docker-сети</text>
+
+      <path id="anim-back-app1" d="M565 120 L490 120 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-app2" d="M565 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-app3" d="M565 320 L490 320 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-redis1" d="M730 100 L650 100 L650 120 L565 120 L490 120 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-redis2" d="M730 100 L650 100 L650 220 L565 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-redis3" d="M730 100 L650 100 L650 320 L565 320 L490 320 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-mq1" d="M875 95 L650 95 L650 120 L565 120 L490 120 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-mq2" d="M875 95 L650 95 L650 220 L565 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-mq3" d="M875 95 L650 95 L650 320 L565 320 L490 320 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-s0-1" d="M760 200 L650 200 L650 120 L565 120 L490 120 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-s0-2" d="M760 200 L650 200 L650 220 L565 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-s0-3" d="M760 200 L650 200 L650 320 L565 320 L490 320 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-s1-1" d="M760 360 L650 360 L650 120 L565 120 L490 120 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-s1-2" d="M760 360 L650 360 L650 220 L565 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-s1-3" d="M760 360 L650 360 L650 320 L565 320 L490 320 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-rep-s0-1" d="M960 200 L650 200 L650 120 L565 120 L490 120 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-rep-s0-2" d="M960 200 L650 200 L650 220 L565 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-rep-s0-3" d="M960 200 L650 200 L650 320 L565 320 L490 320 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-rep-s1-1" d="M960 360 L650 360 L650 120 L565 120 L490 120 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-rep-s1-2" d="M960 360 L650 360 L650 220 L565 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+      <path id="anim-back-rep-s1-3" d="M960 360 L650 360 L650 320 L565 320 L490 320 L490 220 L404 220 L252 220 L86 220" fill="none" stroke="none" />
+
+      <g id="packets"></g>
+    </svg>
+  </div>
+
+  <div class="layout">
+    <div class="panel">
+      <h2>Сеть и изоляция</h2>
+      <div class="net-card" id="net-card">
+        <div>Docker network: <strong>system-design-course_default</strong></div>
+        <div>Host → Proxy: <strong>localhost:8081</strong></div>
+        <div>LB → Apps: <strong>app1/2/3:3000</strong></div>
+        <div>Sharding: <strong>hash(key) % 2</strong> · users by email · visits by instance</div>
+        <div>shard0: <strong>primary + replica</strong> · users: <strong id="users-s0">…</strong></div>
+        <div>shard1: <strong>primary + replica</strong> · users: <strong id="users-s1">…</strong></div>
+        <div>Health: <strong id="shard-health">…</strong></div>
+        <div>Apps → Redis: <strong>redis:6379</strong> (кэш на инстанс)</div>
+        <div>Apps → RabbitMQ: <strong>visits.write</strong> + <strong>actions.log</strong> (+1с → action_logs)</div>
+        <div>MQ visits: <strong id="mq-health">…</strong> · q <strong id="mq-queue">0</strong> · pub/con <strong id="mq-pc">0/0</strong></div>
+        <div>MQ actions: q <strong id="mq-actions-q">0</strong> · pub/con <strong id="mq-actions-pc">0/0</strong> · logs <strong id="logs-total">0</strong></div>
+        <div>Last log: <strong id="logs-last">—</strong></div>
+        <div>Host → data tier: <strong class="warn">закрыт</strong></div>
+        <div>DB: <strong id="db-health">…</strong> · Redis: <strong id="redis-health">…</strong></div>
+        <div>Cache keys: <strong id="cache-keys">0</strong> · last: <strong id="cache-last">—</strong></div>
+        <div>Visits in DB: <strong id="db-visits">0</strong>
+          · app1 <span class="app1" id="db-a1">0</span>
+          · app2 <span class="app2" id="db-a2">0</span>
+          · app3 <span class="app3" id="db-a3">0</span>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Очередь RabbitMQ · actions.log</h2>
+      <div class="mq-meta">
+        <span class="phase" id="mq-phase">idle</span>
+        <span id="mq-countdown">—</span>
+        <span>queue → DB через 1с</span>
+      </div>
+      <pre class="mq-json empty" id="mq-payload">Нажми «First user» или «All users» —
+сюда попадёт JSON сообщения из очереди.</pre>
+    </div>
+    <div class="panel">
+      <h2>Журнал HTTP</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <div class="links"><a href="/architecture.html">Схема</a></div>
+
+  <script>
+    const INSTANCES = ['app1', 'app2', 'app3'];
+    const colors = { app1: '#4a9eff', app2: '#f0a04b', app3: '#c77dff' };
+    const counts = { app1: 0, app2: 0, app3: 0 };
+    const seen = new Set();
+    const cursors = { app1: '', app2: '', app3: '' };
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const packetsEl = document.getElementById('packets');
+    const logEl = document.getElementById('log');
+    const paths = {
+      app1: document.getElementById('anim-app1'),
+      app2: document.getElementById('anim-app2'),
+      app3: document.getElementById('anim-app3'),
+    };
+    const redisPaths = {
+      app1: document.getElementById('anim-redis1'),
+      app2: document.getElementById('anim-redis2'),
+      app3: document.getElementById('anim-redis3'),
+    };
+    const mqPaths = {
+      app1: document.getElementById('anim-mq1'),
+      app2: document.getElementById('anim-mq2'),
+      app3: document.getElementById('anim-mq3'),
+    };
+    const actionPaths = {
+      app1: document.getElementById('anim-action1'),
+      app2: document.getElementById('anim-action2'),
+      app3: document.getElementById('anim-action3'),
+    };
+    const mqToShard = {
+      shard0: document.getElementById('anim-mq-s0'),
+      shard1: document.getElementById('anim-mq-s1'),
+    };
+    const mqToLogsPath = document.getElementById('anim-mq-to-logs');
+    const mqPayloadEl = document.getElementById('mq-payload');
+    const mqPhaseEl = document.getElementById('mq-phase');
+    const mqCountdownEl = document.getElementById('mq-countdown');
+    const mqDelayBadge = document.getElementById('mq-delay-badge');
+    const mqDelayText = document.getElementById('mq-delay-text');
+    let delayTimer = null;
+    const backRedisPaths = {
+      app1: document.getElementById('anim-back-redis1'),
+      app2: document.getElementById('anim-back-redis2'),
+      app3: document.getElementById('anim-back-redis3'),
+    };
+    const backMqPaths = {
+      app1: document.getElementById('anim-back-mq1'),
+      app2: document.getElementById('anim-back-mq2'),
+      app3: document.getElementById('anim-back-mq3'),
+    };
+    const writePaths = {
+      shard0: {
+        app1: document.getElementById('anim-db-s0-1'),
+        app2: document.getElementById('anim-db-s0-2'),
+        app3: document.getElementById('anim-db-s0-3'),
+      },
+      shard1: {
+        app1: document.getElementById('anim-db-s1-1'),
+        app2: document.getElementById('anim-db-s1-2'),
+        app3: document.getElementById('anim-db-s1-3'),
+      },
+    };
+    const readPaths = {
+      shard0: {
+        app1: document.getElementById('anim-rep-s0-1'),
+        app2: document.getElementById('anim-rep-s0-2'),
+        app3: document.getElementById('anim-rep-s0-3'),
+      },
+      shard1: {
+        app1: document.getElementById('anim-rep-s1-1'),
+        app2: document.getElementById('anim-rep-s1-2'),
+        app3: document.getElementById('anim-rep-s1-3'),
+      },
+    };
+    const backWritePaths = {
+      shard0: {
+        app1: document.getElementById('anim-back-s0-1'),
+        app2: document.getElementById('anim-back-s0-2'),
+        app3: document.getElementById('anim-back-s0-3'),
+      },
+      shard1: {
+        app1: document.getElementById('anim-back-s1-1'),
+        app2: document.getElementById('anim-back-s1-2'),
+        app3: document.getElementById('anim-back-s1-3'),
+      },
+    };
+    const backReadPaths = {
+      shard0: {
+        app1: document.getElementById('anim-back-rep-s0-1'),
+        app2: document.getElementById('anim-back-rep-s0-2'),
+        app3: document.getElementById('anim-back-rep-s0-3'),
+      },
+      shard1: {
+        app1: document.getElementById('anim-back-rep-s1-1'),
+        app2: document.getElementById('anim-back-rep-s1-2'),
+        app3: document.getElementById('anim-back-rep-s1-3'),
+      },
+    };
+
+    function shardIndex(key) {
+      let h = 0;
+      const s = String(key);
+      for (let i = 0; i < s.length; i += 1) {
+        h = (Math.imul(h, 31) + s.charCodeAt(i)) >>> 0;
+      }
+      return h % 2;
+    }
+
+    function shardIdFor(key) {
+      return 'shard' + shardIndex(key);
+    }
+
+    function pulseReplication(shardId) {
+      const path = document.getElementById(
+        shardId === 'shard1' ? 'anim-replicate-s1' : 'anim-replicate-s0'
+      );
+      runAlong(path, '#6eb6d9', 400, () =>
+        flash(shardId === 'shard1' ? 'db-replica-s1' : 'db-replica-s0')
+      );
+    }
+
+    function normalizeInstance(id) {
+      return INSTANCES.includes(id) ? id : 'app2';
+    }
+
+    function setMqPhase(text, cls) {
+      mqPhaseEl.textContent = text;
+      mqPhaseEl.className = 'phase' + (cls ? ' ' + cls : '');
+    }
+
+    function showQueueMessage(msg) {
+      mqPayloadEl.classList.remove('empty');
+      mqPayloadEl.textContent = JSON.stringify(msg, null, 2);
+    }
+
+    function runDelayCountdown(ms, onDone) {
+      if (delayTimer) clearInterval(delayTimer);
+      const start = performance.now();
+      mqDelayBadge.setAttribute('opacity', '1');
+      setMqPhase('in queue · wait 1s', 'wait');
+      mqCountdownEl.textContent = '1.0s';
+
+      delayTimer = setInterval(() => {
+        const left = Math.max(0, ms - (performance.now() - start));
+        const sec = (left / 1000).toFixed(1);
+        mqCountdownEl.textContent = sec + 's';
+        mqDelayText.textContent = '+' + sec + 's';
+        if (left <= 0) {
+          clearInterval(delayTimer);
+          delayTimer = null;
+          mqDelayBadge.setAttribute('opacity', '0');
+          if (onDone) onDone();
+        }
+      }, 50);
+    }
+
+    function animateActionToLogs(instance, user, cacheStatus, endpoint) {
+      const msg = {
+        action: 'user.served',
+        instance,
+        userEmail: user.email || null,
+        userName: user.name || null,
+        cacheStatus: cacheStatus || null,
+        details: {
+          shard: user.shard || shardIdFor(user.email || ''),
+          endpoint,
+        },
+        queuedAt: new Date().toISOString(),
+      };
+
+      showQueueMessage(msg);
+      setMqPhase('publish → actions.log');
+      mqCountdownEl.textContent = 'enqueue…';
+
+      runAlong(actionPaths[instance], '#f60', 450, () => {
+        flash('box-mq');
+        setMqPhase('in queue · wait 1s', 'wait');
+        runDelayCountdown(1000, () => {
+          setMqPhase('consume → action_logs', 'wait');
+          runAlong(mqToLogsPath, '#3d9a6a', 500, () => {
+            flash('box-action-logs');
+            const shardId = user.shard || shardIdFor(user.email || instance);
+            flash(shardId === 'shard1' ? 'db-pg-s1' : 'db-pg-s0');
+            setMqPhase('written to DB', 'done');
+            mqCountdownEl.textContent = 'ok';
+            pollDb();
+          });
+        });
+      });
+    }
+
+    function updateHttpStats() {
+      document.getElementById('total').textContent =
+        counts.app1 + counts.app2 + counts.app3;
+    }
+
+    function flash(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.remove('hit');
+      void el.offsetWidth;
+      el.classList.add('hit');
+    }
+
+    const backPaths = {
+      app1: document.getElementById('anim-back-app1'),
+      app2: document.getElementById('anim-back-app2'),
+      app3: document.getElementById('anim-back-app3'),
+    };
+    const bubble = document.getElementById('response-bubble');
+    const responseLabel = document.getElementById('response-label');
+    const responseBody = document.getElementById('response-body');
+    let bubbleTimer = null;
+
+    function showClientResponse(label, text) {
+      responseLabel.textContent = label;
+      responseBody.textContent = String(text).slice(0, 28);
+      bubble.setAttribute('opacity', '1');
+      flash('box-client');
+      if (bubbleTimer) clearTimeout(bubbleTimer);
+      bubbleTimer = setTimeout(() => bubble.setAttribute('opacity', '0'), 2800);
+    }
+
+    function runAlong(path, color, duration, onDone, opts = {}) {
+      if (!path || reduceMotion) {
+        if (onDone) onDone();
+        return;
+      }
+      const len = path.getTotalLength();
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('r', opts.response ? '8' : '7');
+      circle.setAttribute('fill', color);
+      circle.setAttribute('filter', 'url(#glow)');
+      if (opts.response) {
+        circle.setAttribute('stroke', '#fff');
+        circle.setAttribute('stroke-width', '1.5');
+      }
+      packetsEl.appendChild(circle);
+      const start = performance.now();
+
+      function frame(now) {
+        const t = Math.min(1, (now - start) / duration);
+        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        const pt = path.getPointAtLength(ease * len);
+        circle.setAttribute('cx', pt.x);
+        circle.setAttribute('cy', pt.y);
+        if (t < 1) requestAnimationFrame(frame);
+        else {
+          circle.remove();
+          if (onDone) onDone();
+        }
+      }
+      requestAnimationFrame(frame);
+    }
+
+    function deliverToClient(fromPath, payload, label) {
+      runAlong(
+        fromPath,
+        '#3d9a6a',
+        700,
+        () => showClientResponse(label || '← response', payload),
+        { response: true }
+      );
+    }
+
+    function animateRequest(instance, payload) {
+      const shardId = shardIdFor(instance);
+      runAlong(paths[instance], colors[instance], 500, () => {
+        flash('svc-' + instance);
+        // publish → RabbitMQ, response returns; consumer writes shard
+        runAlong(mqPaths[instance], '#f60', 400, () => {
+          flash('box-mq');
+          deliverToClient(
+            backMqPaths[instance],
+            payload || 'Привет!',
+            `← queued · ${shardId}`
+          );
+          runAlong(mqToShard[shardId], '#336791', 420, () => {
+            flash(shardId === 'shard1' ? 'db-pg-s1' : 'db-pg-s0');
+            pulseReplication(shardId);
+          });
+        });
+      });
+    }
+
+    function renderRequest(req) {
+      if (seen.has(req.id)) return;
+      seen.add(req.id);
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML =
+        `<span class="${req.instance}">${req.instance}</span>` +
+        `<span class="path">${req.method} ${req.path}</span>` +
+        `<span>${req.status}</span>` +
+        `<span class="ms">${req.ms}ms</span>`;
+      logEl.prepend(row);
+      while (logEl.children.length > 80) logEl.removeChild(logEl.lastChild);
+      animateRequest(req.instance, 'Привет!');
+    }
+
+    async function pollInstance(id) {
+      const q = cursors[id] ? `?since=${encodeURIComponent(cursors[id])}` : '';
+      const res = await fetch(`/api/instances/${id}/requests${q}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      counts[id] = data.total;
+      if (!data.requests.length) return;
+      cursors[id] = data.requests[0].id;
+      for (let i = data.requests.length - 1; i >= 0; i--) {
+        renderRequest(data.requests[i]);
+      }
+    }
+
+    async function pollDb() {
+      try {
+        const [healthRes, statsRes, cacheRes, shardsRes, mqRes, logsRes] =
+          await Promise.all([
+            fetch('/health', { cache: 'no-store' }),
+            fetch('/api/db/stats', { cache: 'no-store' }),
+            fetch('/api/cache/stats', { cache: 'no-store' }),
+            fetch('/api/shards', { cache: 'no-store' }),
+            fetch('/api/mq/stats', { cache: 'no-store' }),
+            fetch('/api/logs?limit=1', { cache: 'no-store' }),
+          ]);
+        const health = await healthRes.json();
+        const stats = statsRes.ok ? await statsRes.json() : null;
+        const cacheStats = cacheRes.ok ? await cacheRes.json() : null;
+        const shardsInfo = shardsRes.ok ? await shardsRes.json() : null;
+        const mqStats = mqRes.ok ? await mqRes.json() : null;
+        const logsInfo = logsRes.ok ? await logsRes.json() : null;
+
+        const dbOk = !!health.db;
+        const redisOk = !!health.redis;
+        const mqOk = !!health.rabbitmq;
+        const dbStatus = document.getElementById('db-status');
+        const redisStatus = document.getElementById('redis-status');
+        const mqStatus = document.getElementById('mq-status');
+        const dbHealth = document.getElementById('db-health');
+        const redisHealth = document.getElementById('redis-health');
+        const mqHealth = document.getElementById('mq-health');
+
+        dbStatus.textContent = dbOk ? 'shards ok' : 'db down';
+        dbStatus.className = dbOk ? 'ok' : 'warn';
+        redisStatus.textContent = redisOk ? 'redis ok' : 'redis down';
+        redisStatus.className = redisOk ? 'ok' : 'warn';
+        mqStatus.textContent = mqOk ? 'mq ok' : 'mq down';
+        mqStatus.className = mqOk ? 'ok' : 'warn';
+        dbHealth.textContent = dbOk ? '2 shards ok' : 'down';
+        dbHealth.className = dbOk ? 'ok' : 'warn';
+        redisHealth.textContent = redisOk ? 'ok' : 'down';
+        redisHealth.className = redisOk ? 'ok' : 'warn';
+        mqHealth.textContent = mqOk ? 'ok' : 'down';
+        mqHealth.className = mqOk ? 'ok' : 'warn';
+
+        if (mqStats) {
+          const visits = mqStats.visits || mqStats;
+          const actions = mqStats.actions || {};
+          document.getElementById('mq-queue').textContent = visits.messages ?? 0;
+          document.getElementById('mq-pc').textContent =
+            `${visits.published ?? 0}/${visits.consumed ?? 0}`;
+          document.getElementById('mq-actions-q').textContent =
+            actions.messages ?? 0;
+          document.getElementById('mq-actions-pc').textContent =
+            `${actions.published ?? 0}/${actions.consumed ?? 0}`;
+        }
+
+        if (logsInfo) {
+          document.getElementById('logs-total').textContent =
+            logsInfo.stats?.total ?? 0;
+          const last = logsInfo.logs?.[0];
+          document.getElementById('logs-last').textContent = last
+            ? `${last.action} · ${last.user_name || last.user_email || '—'} · ${last.shard}`
+            : '—';
+        }
+
+        const shardHealthEl = document.getElementById('shard-health');
+        if (shardHealthEl && health.postgres?.shards) {
+          shardHealthEl.textContent = health.postgres.shards
+            .map((s) => {
+              const p = s.primary?.ok ? 'P' : 'p↓';
+              const r = s.replica?.ok ? 'R' : 'r↓';
+              return `${s.id}:${p}+${r}`;
+            })
+            .join(' · ');
+          shardHealthEl.className = dbOk ? 'ok' : 'warn';
+        }
+
+        if (shardsInfo?.usersByShard) {
+          document.getElementById('users-s0').textContent =
+            (shardsInfo.usersByShard.shard0 || []).join(', ') || '—';
+          document.getElementById('users-s1').textContent =
+            (shardsInfo.usersByShard.shard1 || []).join(', ') || '—';
+        }
+
+        if (stats) {
+          document.getElementById('db-total').textContent = stats.total;
+          document.getElementById('db-visits').textContent = stats.total;
+          document.getElementById('db-a1').textContent = stats.app1;
+          document.getElementById('db-a2').textContent = stats.app2;
+          document.getElementById('db-a3').textContent = stats.app3;
+        }
+        if (cacheStats) {
+          document.getElementById('cache-keys').textContent = cacheStats.keys;
+        }
+      } catch {
+        document.getElementById('db-status').textContent = 'db error';
+      }
+    }
+
+    async function fetchFirstUser() {
+      const res = await fetch('/api/users/first', { cache: 'no-store' });
+      const instance = normalizeInstance(res.headers.get('X-Instance-Id'));
+      const flag = res.headers.get('X-Cache') || '—';
+      const shardHdr = res.headers.get('X-Shard-Id');
+      const body = await res.json();
+      const payload = body.name || 'user';
+      const shardId = shardHdr || body.shard || shardIdFor(body.email || payload);
+
+      document.getElementById('cache-flag').textContent = flag;
+      const owner = res.headers.get('X-Cache-Owner') || instance;
+      document.getElementById('cache-last').textContent =
+        `${flag}: ${payload} · ${shardId} · by ${instance}` +
+        (body.cachedBy ? ` · cachedBy ${body.cachedBy}` : '');
+      document.getElementById('cache-flag').style.color =
+        flag === 'HIT' ? '#3d9a6a' : '#f0a04b';
+
+      runAlong(paths[instance], colors[instance], 500, () => {
+        flash('svc-' + instance);
+        const afterServe = () => {
+          // после отдачи юзера → очередь actions.log → +1с → action_logs
+          setTimeout(
+            () =>
+              animateActionToLogs(instance, body, flag, '/api/users/first'),
+            200
+          );
+        };
+        if (flag === 'HIT') {
+          runAlong(redisPaths[instance], '#d82c20', 400, () => {
+            flash('db-redis');
+            deliverToClient(
+              backRedisPaths[instance],
+              payload,
+              `← ${instance} HIT (${shardId})`
+            );
+            afterServe();
+          });
+        } else {
+          runAlong(readPaths[shardId][instance], '#5aa2d4', 450, () => {
+            flash(shardId === 'shard1' ? 'db-replica-s1' : 'db-replica-s0');
+            runAlong(redisPaths[instance], '#d82c20', 300, () => {
+              flash('db-redis');
+              deliverToClient(
+                backRedisPaths[instance],
+                payload,
+                `← MISS ${shardId}→cache`
+              );
+              afterServe();
+            });
+          });
+        }
+      });
+      await pollDb();
+    }
+
+    async function fetchAllUsers() {
+      const res = await fetch('/api/users', { cache: 'no-store' });
+      const instance = normalizeInstance(res.headers.get('X-Instance-Id'));
+      const users = await res.json();
+      const payload = users.map((u) => `${u.name}@${u.shard}`).join(', ');
+      document.getElementById('cache-last').textContent =
+        `scatter-gather via ${instance}: ${payload}`;
+      document.getElementById('cache-flag').textContent = 'BYPASS';
+      document.getElementById('cache-flag').style.color = '#9a9a9a';
+
+      runAlong(paths[instance], colors[instance], 500, () => {
+        flash('svc-' + instance);
+        runAlong(readPaths.shard0[instance], '#5aa2d4', 420, () => {
+          flash('db-replica-s0');
+        });
+        runAlong(readPaths.shard1[instance], '#5aa2d4', 480, () => {
+          flash('db-replica-s1');
+          deliverToClient(
+            backReadPaths.shard0[instance],
+            users.map((u) => u.name).join(', '),
+            `← READ shard0+shard1 · ${instance}`
+          );
+          // показываем первое сообщение в очереди, затем анимацию
+          if (users[0]) {
+            setTimeout(
+              () =>
+                animateActionToLogs(
+                  instance,
+                  users[0],
+                  'BYPASS',
+                  '/api/users'
+                ),
+              250
+            );
+          }
+        });
+      });
+      await pollDb();
+    }
+
+    async function pollAll() {
+      await Promise.all(INSTANCES.map((id) => pollInstance(id).catch(() => {})));
+      updateHttpStats();
+      await pollDb();
+    }
+
+    async function burst(n) {
+      const buttons = document.querySelectorAll('button');
+      buttons.forEach((b) => { b.disabled = true; });
+      const batch = Math.min(n, 8);
+      for (let i = 0; i < n; i += batch) {
+        const texts = await Promise.all(
+          Array.from({ length: Math.min(batch, n - i) }, async () => {
+            const r = await fetch('/', { cache: 'no-store' });
+            return r.text();
+          })
+        );
+        await pollAll();
+        if (texts[0]) {
+          // last batch response shown on client after animations from poll
+          setTimeout(() => showClientResponse('← response', texts[texts.length - 1]), 1200);
+        }
+      }
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+
+    async function resetAll() {
+      await Promise.all(
+        INSTANCES.map((id) =>
+          fetch(`/api/instances/${id}/reset`, { method: 'POST' }).catch(() => {})
+        )
+      );
+      counts.app1 = counts.app2 = counts.app3 = 0;
+      cursors.app1 = cursors.app2 = cursors.app3 = '';
+      seen.clear();
+      logEl.innerHTML = '';
+      packetsEl.innerHTML = '';
+      updateHttpStats();
+      await pollDb();
+    }
+
+    document.getElementById('btn-one').addEventListener('click', () => burst(1));
+    document.getElementById('btn-burst').addEventListener('click', () => burst(12));
+    document.getElementById('btn-users').addEventListener('click', fetchFirstUser);
+    document.getElementById('btn-all-users').addEventListener('click', fetchAllUsers);
+    document.getElementById('btn-invalidate').addEventListener('click', async () => {
+      await fetch('/api/cache/invalidate', { method: 'POST' });
+      document.getElementById('cache-flag').textContent = 'cleared';
+      await pollDb();
+    });
+    document.getElementById('btn-reset').addEventListener('click', resetAll);
+
+    pollAll();
+    setInterval(pollAll, 500);
+  </script>
+</body>
+</html>
